@@ -333,29 +333,40 @@ class Contact_Query extends Table_Query {
 	 * @return void
 	 */
 	public static function filter_birthday( $filter, Where $where ) {
-		// ORIGINAL (anniversary-based, ignores year):
-		// self::filter_anniversary( wp_parse_args( $filter, [
-		// 	'meta_key' => 'birthday'
-		// ] ), $where );
 
-		// MODIFIED: absolute date comparison (includes year) for pet birthdays
 		$filter = wp_parse_args( $filter, [
 			'date_range' => 'today',
 			'compare'    => 'is'
 		] );
 
-		$alias = $where->query->joinMeta( 'birthday' );
+		// MODIFIED: Use absolute date comparison (includes year) when the user
+		// specifies explicit dates. Use the original anniversary logic (ignores
+		// year, matches month/day only) for relative ranges like "today",
+		// "next 30 days", etc., so "birthday is today" still works.
+		$absolute_ranges = [ 'between', 'before', 'after', 'day_of' ];
 
-		[ 'before' => $before, 'after' => $after ] = Filters::get_before_and_after_from_date_range( $filter );
+		if ( in_array( $filter['date_range'], $absolute_ranges, true ) ) {
+			// Absolute: compare full Y-m-d dates including year
+			$alias = $where->query->joinMeta( 'birthday' );
 
-		if ( $filter['compare'] === 'is_not' ) {
-			$where->not();
-		}
+			[ 'before' => $before, 'after' => $after ] = Filters::get_before_and_after_from_date_range( $filter );
 
-		if ( $after->ymd() === $before->ymd() ) {
-			$where->addCondition( "$alias.meta_value = '{$after->ymd()}'" );
+			if ( $filter['compare'] === 'is_not' ) {
+				$where->not();
+			}
+
+			if ( $after->ymd() === $before->ymd() ) {
+				$where->addCondition( "$alias.meta_value = '{$after->ymd()}'" );
+			} else {
+				$where->addCondition( "$alias.meta_value BETWEEN '{$after->ymd()}' AND '{$before->ymd()}'" );
+			}
 		} else {
-			$where->addCondition( "$alias.meta_value BETWEEN '{$after->ymd()}' AND '{$before->ymd()}'" );
+			// Relative: use anniversary logic (month/day only) so "today",
+			// "this week", "next 30 days" etc. match recurring birthdays.
+			// ORIGINAL Groundhogg behavior:
+			self::filter_anniversary( wp_parse_args( $filter, [
+				'meta_key' => 'birthday'
+			] ), $where );
 		}
 	}
 
