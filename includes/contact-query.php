@@ -333,9 +333,32 @@ class Contact_Query extends Table_Query {
 	 * @return void
 	 */
 	public static function filter_birthday( $filter, Where $where ) {
-		self::filter_anniversary( wp_parse_args( $filter, [
-			'meta_key' => 'birthday'
-		] ), $where );
+		// ORIGINAL (anniversary-based, ignores year):
+		// self::filter_anniversary( wp_parse_args( $filter, [
+		// 	'meta_key' => 'birthday'
+		// ] ), $where );
+
+		// MODIFIED: absolute date comparison for all ranges.
+		// Pet birth dates are not recurring anniversaries — "today" means
+		// born today, "this year" means born this year, etc.
+		$filter = wp_parse_args( $filter, [
+			'date_range' => 'today',
+			'compare'    => 'is'
+		] );
+
+		$alias = $where->query->joinMeta( 'birthday' );
+
+		[ 'before' => $before, 'after' => $after ] = Filters::get_before_and_after_from_date_range( $filter );
+
+		if ( $filter['compare'] === 'is_not' ) {
+			$where->not();
+		}
+
+		if ( $after->ymd() === $before->ymd() ) {
+			$where->addCondition( "$alias.meta_value = '{$after->ymd()}'" );
+		} else {
+			$where->addCondition( "$alias.meta_value BETWEEN '{$after->ymd()}' AND '{$before->ymd()}'" );
+		}
 	}
 
 	/**
